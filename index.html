@@ -46,6 +46,9 @@
     animation:pulse .5s infinite alternate; }
   #btnBoost small { font-size:11px; font-weight:700; opacity:.95; margin-top:2px; }
   @keyframes pulse { from { box-shadow:0 0 12px rgba(255,214,0,.8);} to { box-shadow:0 0 30px rgba(255,214,0,1);} }
+  #btnQuit { left:50%; transform:translateX(-50%); width:auto; height:auto; padding:9px 20px; border-radius:999px;
+    background:rgba(0,0,0,.45); border:2px solid rgba(255,255,255,.4); font-size:13px; }
+  #btnQuit:active { background:rgba(255,255,255,.3); }
 
   /* ---------- 화면 오버레이 ---------- */
   .screen { position:absolute; inset:0; z-index:10; display:none; flex-direction:column; align-items:center;
@@ -56,7 +59,7 @@
     line-height:1.15; margin-bottom:6px; }
   .subtitle { font-size:min(5vw,22px); font-weight:700; color:#ffe0b2; margin-bottom:22px; }
   .howto { background:rgba(0,0,0,.35); border-radius:14px; padding:14px 18px; font-size:14px; line-height:1.8;
-    max-width:420px; margin-bottom:26px; text-align:left; }
+    max-width:440px; margin-bottom:26px; text-align:left; }
   .howto b { color:#ffd54a; }
   .bigBtn { pointer-events:auto; border:none; border-radius:999px; padding:16px 44px; font-size:20px; font-weight:900;
     color:#fff; background:linear-gradient(#ff9800,#e65100); box-shadow:0 4px 0 #8d2c00,0 8px 16px rgba(0,0,0,.4);
@@ -102,6 +105,7 @@
     <div class="ctl" id="btnL">◀</div>
     <div class="ctl" id="btnR">▶</div>
     <div class="ctl off" id="btnBoost"><span id="boostName">부스트</span><small id="boostCnt">0/7</small></div>
+    <div class="ctl" id="btnQuit">게임종료</div>
   </div>
 
   <div id="cd"></div>
@@ -109,15 +113,19 @@
 
   <div class="screen show" id="scrMenu">
     <div class="title">드래곤볼 레이스</div>
-    <div class="subtitle">☁️ 근두운 그랑프리 ☁️</div>
+    <div class="subtitle">☁️ 천공의 근두운 그랑프리 ☁️</div>
     <div class="howto">
       🏁 <b>3위 안에</b> 들면 다음 라운드 진출! 총 <b>5라운드</b><br>
-      🟠 도로 위의 <b>드래곤볼</b>을 모으자 (최대 7개)<br>
-      🚀 부스트 버튼: 모은 개수만큼 <b>강력한 부스터</b>!<br>
-      🐉 <b>7개</b>를 모아 쓰면… <b>신룡의 힘</b>이 폭발한다!<br>
+      🟠 매 라운드 <b>드래곤볼 7개를 전부</b> 모아야만…<br>
+      🐉 <b>신룡의 힘</b> 부스터를 쓸 수 있다! (라운드마다 초기화)<br>
+      ☁️ <b>하늘 트랙 밖</b>으로 나가면 미끄러져 속도가 뚝!<br>
+      💥 라이벌과 <b>부딪혀도 미끄러진다</b> — 라이벌도 부스터를 쓴다!<br>
+      🌪️ <b>헤어핀 · 시케인 · 좁은 구름다리</b>… 험난한 하늘길!<br>
       🎮 조작: ◀ ▶ 버튼 또는 키보드 ←→ / 부스트 = 스페이스
     </div>
     <button class="bigBtn" id="btnStart">게임 시작!</button>
+    <div style="height:12px"></div>
+    <button class="bigBtn" id="btnExit" style="background:linear-gradient(#78909c,#37474f);box-shadow:0 4px 0 #1c262b,0 8px 16px rgba(0,0,0,.4);">게임 종료하기</button>
   </div>
 
   <div class="screen" id="scrResult">
@@ -147,13 +155,19 @@
     <div id="endText"></div>
     <button class="bigBtn" id="btnMenu2">처음으로</button>
   </div>
+
+  <div class="screen" id="scrBye" style="background:linear-gradient(#1a237e,#000);">
+    <div style="font-size:min(8vw,36px);font-weight:900;color:#ffd54a;margin-bottom:14px;">게임을 종료했습니다</div>
+    <div style="font-size:15px;color:#cfd8dc;margin-bottom:28px;">함께 달려줘서 고마워! 이제 창을 닫아도 좋아.</div>
+    <button class="bigBtn" id="btnAgain">다시 하기</button>
+  </div>
 </div>
 
 <script>
 'use strict';
 /* =========================================================
-   드래곤볼 레이스: 근두운 그랑프리
-   유사 3D(세그먼트) 레이싱 + 드래곤볼 부스터 + 5라운드 토너먼트
+   드래곤볼 레이스: 근두운 그랑프리 (하드 모드)
+   하늘 위 입체 트랙 + 7개 한정 신룡 부스터 + AI 부스터 + 슬립
    ========================================================= */
 
 const cv = document.getElementById('cv');
@@ -176,21 +190,14 @@ const CAM_H = 1050;             // 카메라 높이
 const CAM_DEPTH = 1 / Math.tan((100 / 2) * Math.PI / 180); // FOV 100
 const MAX_SPEED = 12000;        // 기본 최고 속도 (단위/초)
 const ACCEL = MAX_SPEED / 5;
-const OFFROAD_DECEL = MAX_SPEED / 1.5;
-const CENTRIFUGAL = 0.31;
+const OFFROAD_DECEL = MAX_SPEED / 1.3;
+const CENTRIFUGAL = 0.36;
 const AI_COUNT = 7;
 const TOTAL_ROUNDS = 5;
+const AI_BOOST_MULT = 1.35;     // AI 부스터 배율
 
-/* 드래곤볼 부스터 테이블: 개수별 성능/기능 */
-const BOOSTS = {
-  1: { name: '부스트',        mult: 1.32, dur: 2.0, ram: false, shield: 0, banner: '🚀 부스트!' },
-  2: { name: '더블 부스트',   mult: 1.42, dur: 2.6, ram: true,  shield: 0, banner: '🚀🚀 더블 부스트! 몸통 박치기!' },
-  3: { name: '트리플 부스트', mult: 1.52, dur: 3.2, ram: true,  shield: 1.5, banner: '🔥 트리플 부스트!' },
-  4: { name: '메가 부스트',   mult: 1.62, dur: 3.8, ram: true,  shield: 2.5, banner: '🔥🔥 메가 부스트!' },
-  5: { name: '기가 부스트',   mult: 1.74, dur: 4.4, ram: true,  shield: 3.5, banner: '⚡ 기가 부스트!' },
-  6: { name: '울트라 부스트', mult: 1.88, dur: 5.0, ram: true,  shield: 4.5, banner: '⚡⚡ 울트라 부스트!' },
-  7: { name: '신룡의 힘',     mult: 2.35, dur: 6.5, ram: true,  shield: 6,   banner: '🐉 나와라 신룡!! 최강의 힘!!' },
-};
+/* 신룡의 힘: 드래곤볼 7개를 전부 모아야만 쓸 수 있는 유일한 부스터 */
+const DRAGON_BOOST = { name: '신룡의 힘', mult: 2.35, dur: 6.5, ram: true, shield: 6, banner: '🐉 나와라 신룡!! 최강의 힘!!' };
 const AI_NAMES = ['베지스', '피코로', '크리브', '부짱', '프리자', '셀로', '텐신'];
 const AI_COLORS = ['#3f51b5', '#2e7d32', '#ff7043', '#f48fb1', '#9575cd', '#8bc34a', '#00acc1'];
 
@@ -198,13 +205,14 @@ const AI_COLORS = ['#3f51b5', '#2e7d32', '#ff7043', '#f48fb1', '#9575cd', '#8bc3
 const S = {
   mode: 'MENU',          // MENU COUNTDOWN RACE FINISH RESULT OVER ENDING
   round: 1,
-  segs: [],              // {curve}
+  segs: [],              // {curve,y}
   finishZ: 0,
   balls: [],             // {z,x,stars,taken}
-  cars: [],              // AI: {z,x,speed,top,name,color,knock,wander,finished}
-  pos: 0, playerX: 0, speed: 0,
-  held: 0,               // 보유 드래곤볼 수 (라운드 간 유지)
+  cars: [],              // AI: {z,x,speed,top,name,color,knock,wander,finished,bT,bCd}
+  pos: 0, playerX: 0, playerY: 0, speed: 0,
+  held: 0,               // 보유 드래곤볼 수 (라운드마다 초기화)
   boostT: 0, boost: null, shieldT: 0,
+  slipT: 0, slipDir: 1, slipSfx: 0,   // 슬립(미끄러짐) 상태
   rank: 8, cd: 0, finT: 0, resultRank: 0,
   skyOff: 0, bounce: 0, shake: 0,
   endT: 0, endPhase: 0, wish: '',
@@ -212,7 +220,7 @@ const S = {
 };
 let steerL = false, steerR = false;
 
-/* ---------- 사운드 (WebAudio 간단 효과음) ---------- */
+/* ---------- 사운드 (WebAudio 효과음 + BGM) ---------- */
 let AC = null;
 function audio() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } if (AC && AC.state === 'suspended') AC.resume(); }
 function beep(freq, dur, type, vol, slide) {
@@ -225,59 +233,198 @@ function beep(freq, dur, type, vol, slide) {
   o.connect(g); g.connect(AC.destination);
   o.start(); o.stop(AC.currentTime + dur);
 }
+let noiseBuf = null;
+function getNoiseBuf() {
+  if (!AC) return null;
+  if (!noiseBuf) {
+    noiseBuf = AC.createBuffer(1, AC.sampleRate * 0.4, AC.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  return noiseBuf;
+}
+function noiseBurst(t, dur, vol, freq, type) {
+  const buf = getNoiseBuf();
+  if (!buf) return;
+  const src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
+  const f = AC.createBiquadFilter(); f.type = type || 'lowpass'; f.frequency.value = freq;
+  const g = AC.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(f); f.connect(g); g.connect(AC.destination);
+  src.start(t); src.stop(t + dur + 0.02);
+}
 const sfx = {
   pick: n => { beep(500 + n * 90, 0.14, 'sine', 0.16, 700 + n * 90); beep(900 + n * 90, 0.1, 'triangle', 0.1); },
-  boost: n => { beep(180, 0.5, 'sawtooth', 0.14, 180 + n * 130); },
   dragon: () => { beep(70, 1.6, 'sawtooth', 0.2, 240); beep(140, 1.6, 'square', 0.08, 300); },
   hit: () => beep(120, 0.15, 'square', 0.15, 60),
+  crash: () => { beep(110, 0.25, 'square', 0.16, 45); if (AC) noiseBurst(AC.currentTime, 0.3, 0.14, 900); },
+  slip: () => { if (AC) noiseBurst(AC.currentTime, 0.35, 0.1, 1400, 'bandpass'); beep(230, 0.3, 'sawtooth', 0.05, 70); },
+  aiboost: () => beep(150, 0.35, 'sawtooth', 0.06, 340),
   cd: () => beep(440, 0.18, 'square', 0.14),
   go: () => beep(880, 0.45, 'square', 0.16),
   win: () => { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, 0.25, 'triangle', 0.15), i * 130)); },
   lose: () => { [392, 330, 262].forEach((f, i) => setTimeout(() => beep(f, 0.3, 'triangle', 0.13), i * 180)); },
 };
 
-/* ---------- 트랙 생성 ---------- */
+/* ---------- BGM (스텝 시퀀서) ---------- */
+const NF = n => 440 * Math.pow(2, (n - 69) / 12);
+const SONGS = {
+  /* 메뉴: 잔잔한 모험 아르페지오 */
+  menu: {
+    spb: 0.16, vol: 0.045,
+    lead: [64,0,67,0,71,0,76,0, 74,0,71,0,67,0,64,0, 62,0,66,0,69,0,74,0, 71,0,69,0,66,0,62,0],
+    bass: [40,0,0,0,47,0,0,0, 40,0,0,0,47,0,0,0, 38,0,0,0,45,0,0,0, 38,0,0,0,45,0,0,0],
+    hat: null,
+  },
+  /* 레이스: 질주감 있는 E단조 칩튠 */
+  race: {
+    spb: 0.1, vol: 0.05,
+    lead: [64,0,67,0,69,0,71,0, 69,0,67,0,64,0,67,0,
+           64,0,67,0,69,0,74,0, 71,0,69,0,67,0,64,0,
+           60,0,64,0,67,0,71,0, 69,0,67,0,64,0,60,0,
+           62,0,66,0,69,0,74,0, 71,0,74,0,76,0,0,0],
+    bass: [40,0,40,52,40,0,52,0, 40,0,40,52,40,0,43,0,
+           40,0,40,52,40,0,52,0, 40,0,40,52,40,0,47,0,
+           36,0,36,48,36,0,48,0, 36,0,36,48,36,0,43,0,
+           38,0,38,50,38,0,50,0, 38,0,38,50,45,0,47,0],
+    hat: [1,0,1,0,1,0,1,1],
+  },
+};
+const music = { song: null, t: 0, step: 0 };
+function mnote(freq, t, dur, type, vol) {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(AC.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function startMusic(name) {
+  audio();
+  music.song = SONGS[name] || null;
+  if (AC && music.song) { music.t = AC.currentTime + 0.06; music.step = 0; }
+}
+function stopMusic() { music.song = null; }
+setInterval(() => {
+  if (!AC || !music.song || AC.state !== 'running') return;
+  const s = music.song;
+  if (music.t < AC.currentTime - 0.25) { music.t = AC.currentTime + 0.05; } // 탭 복귀 시 재동기화
+  while (music.t < AC.currentTime + 0.18) {
+    const i = music.step;
+    const b = s.bass[i % s.bass.length];
+    if (b) mnote(NF(b), music.t, s.spb * 0.95, 'square', s.vol);
+    const l = s.lead[i % s.lead.length];
+    if (l) mnote(NF(l), music.t, s.spb * 1.8, 'triangle', s.vol * 0.95);
+    if (s.hat && s.hat[i % s.hat.length]) noiseBurst(music.t, 0.05, 0.03, 7000, 'highpass');
+    music.step++; music.t += s.spb;
+  }
+}, 40);
+
+/* ---------- 트랙 생성 (하늘 위 입체 트랙) ---------- */
 function rnd(a, b) { return a + Math.random() * (b - a); }
 function buildRound(r) {
   const raceSegs = 900 + r * 200;               // 라운드가 갈수록 길어짐
   S.segs = [];
-  let n = 0;
-  while (n < raceSegs + 400) {                   // 결승선 뒤 여유 구간 포함
-    const len = Math.round(rnd(35, 75));
-    let c = 0;
-    if (n > 30 && Math.random() < 0.62) c = rnd(1.4, 2.6 + r * 0.5) * (Math.random() < 0.5 ? -1 : 1);
-    for (let i = 0; i < len; i++) {
-      // 커브 진입/이탈을 부드럽게
-      const ease = Math.min(i, len - i, 12) / 12;
-      S.segs.push({ curve: c * ease });
-      n++;
+  let elev = 0;
+  const push = (curve, y, w) => S.segs.push({ curve, y, w });
+  const clampElev = v => Math.max(-2000, Math.min(5200, v));
+  const easeIO = (i, len, e) => Math.min(i, len - i, e) / e;          // 커브 진입/이탈 완화
+  const cosLerp = (a, b, t) => a + (b - a) * (1 - Math.cos(t * Math.PI)) / 2;
+
+  // 출발 구간: 넓고 평평한 직선
+  for (let i = 0; i < 35; i++) push(0, 0, 1);
+
+  // 섹션 타입: 라운드가 오를수록 험한 타입이 자주 나온다
+  function pickType() {
+    const t = ['straight', 'curve', 'curve', 'scurve', 'hills', 'chicane', 'corkscrew', 'bridge'];
+    if (r >= 2) t.push('hairpin', 'bridge', 'chicane');
+    if (r >= 3) t.push('hairpin', 'bridge', 'corkscrew');
+    return t[Math.floor(Math.random() * t.length)];
+  }
+  function section(type) {
+    const dir = Math.random() < 0.5 ? -1 : 1;
+    if (type === 'straight') {                    // 직선 (완만한 경사)
+      const len = Math.round(rnd(25, 45));
+      const target = clampElev(elev + rnd(-900, 900));
+      for (let i = 0; i < len; i++) push(0, cosLerp(elev, target, i / len), 1);
+      elev = target;
+    } else if (type === 'curve') {                // 일반 커브
+      const len = Math.round(rnd(40, 70));
+      const c = rnd(1.8, 3.0 + r * 0.5) * dir;
+      const target = clampElev(elev + rnd(-1400, 1400));
+      for (let i = 0; i < len; i++) push(c * easeIO(i, len, 12), cosLerp(elev, target, i / len), 1);
+      elev = target;
+    } else if (type === 'scurve') {               // S자 커브
+      for (const d of [dir, -dir]) {
+        const len = Math.round(rnd(30, 50));
+        const c = rnd(2.2, 3.2 + r * 0.5) * d;
+        for (let i = 0; i < len; i++) push(c * easeIO(i, len, 10), elev, 1);
+      }
+    } else if (type === 'chicane') {              // 시케인: 짧고 급한 좌-우-좌
+      for (let k = 0; k < 3; k++) {
+        const len = Math.round(rnd(12, 18));
+        const c = rnd(3.4, 4.2 + r * 0.4) * (k % 2 === 0 ? dir : -dir);
+        for (let i = 0; i < len; i++) push(c * easeIO(i, len, 5), elev, 1);
+      }
+    } else if (type === 'hairpin') {              // 헤어핀: 길고 아주 급한 커브
+      const len = Math.round(rnd(55, 85));
+      const c = rnd(3.4, 4.4 + r * 0.4) * dir;
+      for (let i = 0; i < len; i++) push(c * easeIO(i, len, 14), elev, 1);
+    } else if (type === 'hills') {                // 출렁이는 파도 언덕
+      const len = Math.round(rnd(70, 110));
+      const amp = rnd(1300, 2400 + r * 350);
+      const waves = Math.random() < 0.5 ? 1 : 2;
+      for (let i = 0; i < len; i++) push(0, elev + Math.sin((i / len) * Math.PI * 2 * waves) * amp, 1);
+    } else if (type === 'corkscrew') {            // 코르크스크류: 커브 + 급경사 동시
+      const len = Math.round(rnd(55, 85));
+      const c = rnd(2.4, 3.4 + r * 0.45) * dir;
+      const target = clampElev(elev + rnd(1600, 3000 + r * 300) * (Math.random() < 0.5 ? -1 : 1));
+      for (let i = 0; i < len; i++) push(c * easeIO(i, len, 12), cosLerp(elev, target, i / len), 1);
+      elev = target;
+    } else if (type === 'bridge') {               // 좁은 구름다리 (양끝은 서서히 좁아짐)
+      const len = Math.round(rnd(35, 55));
+      const nw = rnd(0.52, 0.62);
+      const c = Math.random() < 0.4 ? rnd(1.2, 2.0) * dir : 0;
+      for (let i = 0; i < len; i++) {
+        const edge = Math.min(i, len - i, 9) / 9;
+        push(c * easeIO(i, len, 12), elev, 1 - (1 - nw) * edge);
+      }
     }
   }
+  while (S.segs.length < raceSegs) section(pickType());
   S.finishZ = raceSegs * SEG_LEN;
+  // 결승선 뒤 여유 구간
+  const lastY = S.segs[S.segs.length - 1].y;
+  for (let i = 0; i < 400; i++) push(0, lastY, 1);
 
-  // 드래곤볼 배치
+  // 드래곤볼 배치 (개수 축소 → 7개 모으기가 과제, 좁은 다리 위엔 안쪽으로)
   S.balls = [];
-  const count = 24 + r * 3;
+  const count = 17 + r * 2;
   for (let i = 0; i < count; i++) {
     const z = rnd(SEG_LEN * 40, S.finishZ - SEG_LEN * 15);
-    S.balls.push({ z, x: rnd(-0.72, 0.72), stars: 1 + Math.floor(Math.random() * 7), taken: false, spin: Math.random() * 6.28 });
+    const bw = S.segs[Math.floor(z / SEG_LEN)].w;
+    S.balls.push({ z, x: rnd(-0.72, 0.72) * bw, stars: 1 + Math.floor(Math.random() * 7), taken: false, spin: Math.random() * 6.28 });
   }
   S.balls.sort((a, b) => a.z - b.z);
 
-  // AI 경쟁자
+  // AI 경쟁자 (더 빠르고, 부스터도 쓴다)
   S.cars = [];
   for (let i = 0; i < AI_COUNT; i++) {
-    const frac = rnd(0.885 + r * 0.021, 0.962 + r * 0.021);  // 라운드가 갈수록 빠름 (5R: 최고 1.067)
+    const frac = rnd(0.94 + r * 0.02, 1.02 + r * 0.02);
     S.cars.push({
       z: (i + 1) * 260, x: [-0.55, 0, 0.55, -0.3, 0.3, -0.62, 0.62][i],
       speed: 0, top: MAX_SPEED * frac, baseTop: MAX_SPEED * frac,
       name: AI_NAMES[i], color: AI_COLORS[i],
       knock: 0, wander: Math.random() * 6.28, finished: false,
+      bT: 0, bCd: rnd(4, 10),
     });
   }
 
-  S.pos = 0; S.playerX = 0; S.speed = 0;
+  S.pos = 0; S.playerX = 0; S.playerY = 0; S.speed = 0;
+  S.held = 0;                                    // 라운드마다 드래곤볼 초기화
   S.boostT = 0; S.boost = null; S.shieldT = 0;
+  S.slipT = 0; S.slipSfx = 0;
   S.rank = 8; S.finT = 0; S.sparks = [];
 }
 
@@ -306,11 +453,11 @@ window.addEventListener('keyup', e => {
 });
 
 function useBoost() {
-  if (S.mode !== 'RACE' || S.held < 1 || S.boostT > 0) return;
-  const b = BOOSTS[S.held];
+  if (S.mode !== 'RACE' || S.held < 7 || S.boostT > 0) return;   // 7개 전부 모아야 발동
+  const b = DRAGON_BOOST;
   S.boost = b; S.boostT = b.dur; S.shieldT = Math.max(S.shieldT, b.dur + b.shield);
-  banner(b.banner, S.held === 7);
-  if (S.held === 7) sfx.dragon(); else sfx.boost(S.held);
+  banner(b.banner, true);
+  sfx.dragon();
   S.held = 0;
   updateHUD();
 }
@@ -331,9 +478,10 @@ function updateHUD() {
     slots[i].textContent = i < S.held ? '★' : '';
   }
   const bb = $('btnBoost');
-  if (S.held < 1 || S.boostT > 0) { bb.classList.add('off'); bb.classList.remove('dragon'); }
-  else { bb.classList.remove('off'); bb.classList.toggle('dragon', S.held === 7); }
-  $('boostName').textContent = S.held >= 1 ? BOOSTS[S.held].name.replace(' 부스트', '') : '부스트';
+  const ready = S.held >= 7 && S.boostT <= 0;
+  bb.classList.toggle('off', !ready);
+  bb.classList.toggle('dragon', ready);
+  $('boostName').textContent = ready ? '신룡' : '부스트';
   $('boostCnt').textContent = S.held + '/7';
 }
 let bannerTimer = 0;
@@ -357,19 +505,31 @@ function setUI(mode) {
   $('controls').style.display = race ? 'block' : 'none';
 }
 
-$('btnStart').addEventListener('click', () => { audio(); S.round = 1; S.held = 0; startRound(); });
+$('btnStart').addEventListener('click', () => { audio(); S.round = 1; startRound(); });
 $('btnNext').addEventListener('click', () => { audio(); S.round++; startRound(); });
 $('btnRetry').addEventListener('click', () => { audio(); startRound(); });
 $('btnMenu1').addEventListener('click', () => { audio(); toMenu(); });
 $('btnMenu2').addEventListener('click', () => { audio(); toMenu(); });
+$('btnExit').addEventListener('click', exitGame);
+$('btnAgain').addEventListener('click', () => { audio(); toMenu(); });
+$('btnQuit').addEventListener('pointerdown', e => { e.preventDefault(); audio(); toMenu(); });
 $('wishBtn').addEventListener('click', submitWish);
 $('wishInput').addEventListener('keydown', e => { if (e.key === 'Enter') submitWish(); });
 
-function toMenu() { S.mode = 'MENU'; setUI('MENU'); show('scrMenu'); }
+// 첫 터치/클릭에서 오디오 컨텍스트가 열리면 메뉴 BGM 시작
+document.addEventListener('pointerdown', () => { audio(); if (S.mode === 'MENU' && !music.song) startMusic('menu'); }, { passive: true });
+
+function toMenu() { S.mode = 'MENU'; setUI('MENU'); show('scrMenu'); startMusic('menu'); }
+function exitGame() {
+  stopMusic();
+  S.mode = 'BYE'; setUI('BYE'); show('scrBye');
+  window.close();   // 스크립트로 열린 창이면 실제로 닫힌다
+}
 function startRound() {
   buildRound(S.round);
   S.mode = 'COUNTDOWN'; S.cd = 3.8;
   setUI('COUNTDOWN'); show(null);
+  startMusic('race');
   updateHUD();
 }
 function submitWish() {
@@ -381,11 +541,17 @@ function submitWish() {
   setTimeout(() => {
     $('endText').textContent = '『' + w + '』\n\n좋다… 그 소원, 이루어주겠다!\n\n🏆 그랑프리 제패! 🏆\nTHE END';
     show('scrEnd');
+    startMusic('menu');
   }, 2600);
 }
 
 /* ---------- 업데이트 ---------- */
 function segAt(z) { return S.segs[Math.max(0, Math.min(S.segs.length - 1, Math.floor(z / SEG_LEN)))]; }
+function elevAt(z) {
+  const i = Math.max(0, Math.min(S.segs.length - 2, Math.floor(z / SEG_LEN)));
+  const t = (z / SEG_LEN) - i;
+  return S.segs[i].y + (S.segs[i + 1].y - S.segs[i].y) * Math.max(0, Math.min(1, t));
+}
 
 function update(dt) {
   if (S.mode === 'COUNTDOWN') {
@@ -403,23 +569,37 @@ function update(dt) {
   const boosting = S.boostT > 0;
   if (boosting) S.boostT -= dt;
   if (S.shieldT > 0) S.shieldT -= dt;
+  if (S.slipT > 0) S.slipT -= dt;
+  const slipping = S.slipT > 0;
   const topSpeed = MAX_SPEED * (boosting ? S.boost.mult : 1);
 
   /* --- 플레이어 --- */
   if (S.mode === 'RACE') {
-    S.speed = Math.min(S.speed + ACCEL * dt * (boosting ? 2.2 : 1), topSpeed);
+    S.speed = Math.min(S.speed + ACCEL * dt * (boosting ? 2.2 : slipping ? 0.3 : 1), topSpeed);
     if (!boosting && S.speed > MAX_SPEED) S.speed = Math.max(MAX_SPEED, S.speed - ACCEL * 1.5 * dt);
 
     const frac = S.speed / MAX_SPEED;
     const steer = (steerR ? 1 : 0) - (steerL ? 1 : 0);
-    S.playerX += steer * dt * 1.85 * Math.min(1, frac + 0.25);
+    const offroad = Math.abs(S.playerX) > segAt(S.pos).w * 0.93;   // 좁은 다리에선 경계도 좁다
+    const grip = slipping ? 0.35 : offroad ? 0.55 : 1;   // 슬립/트랙 밖에선 조향이 잘 안 듣는다
+    S.playerX += steer * dt * 1.85 * Math.min(1, frac + 0.25) * grip;
     const cur = segAt(S.pos).curve;
     S.playerX -= dt * frac * cur * CENTRIFUGAL * 0.62;
 
-    // 도로 밖 → 감속 (부스트 중엔 무시)
-    if (Math.abs(S.playerX) > 0.93 && !boosting) {
-      S.speed = Math.max(S.speed - OFFROAD_DECEL * dt, MAX_SPEED * 0.35);
-      S.shake = 3;
+    // 슬립: 옆으로 주르륵 미끄러지며 감속
+    if (slipping) {
+      S.playerX += S.slipDir * dt * 0.85;
+      S.speed = Math.max(S.speed - OFFROAD_DECEL * 1.2 * dt, MAX_SPEED * 0.22);
+      S.shake = Math.max(S.shake, 4);
+    }
+
+    // 트랙(구름길) 밖 → 미끄러져 감속 (부스트 중에도 예외 없음!)
+    if (offroad) {
+      S.speed = Math.max(S.speed - OFFROAD_DECEL * dt, MAX_SPEED * 0.3);
+      S.playerX += (S.playerX > 0 ? 1 : -1) * dt * 0.22;   // 바깥으로 더 밀린다
+      S.shake = Math.max(S.shake, 3.5);
+      S.slipSfx -= dt;
+      if (S.slipSfx <= 0) { sfx.slip(); S.slipSfx = 0.45; }
     }
     S.playerX = Math.max(-1.6, Math.min(1.6, S.playerX));
     S.pos += S.speed * dt;
@@ -429,6 +609,7 @@ function update(dt) {
     S.finT -= dt;
     if (S.finT <= 0) showResult();
   }
+  S.playerY = elevAt(S.pos);
 
   /* --- 드래곤볼 수집 (고속에서도 지나치지 않도록 창 확대) --- */
   const grabZ = Math.max(260, S.speed * dt * 1.6);
@@ -436,12 +617,12 @@ function update(dt) {
     if (b.taken) continue;
     if (b.z < S.pos - 300) continue;
     if (b.z > S.pos + 600) break;
-    if (Math.abs(b.z - S.pos) < grabZ && Math.abs(b.x - S.playerX) < 0.27) {
+    if (Math.abs(b.z - S.pos) < grabZ && Math.abs(b.x - S.playerX) < 0.23) {
       b.taken = true;
       if (S.held < 7) {
         S.held++;
         sfx.pick(S.held);
-        if (S.held === 7) banner('🐉 드래곤볼 7개! 신룡을 부를 수 있다!', true);
+        if (S.held === 7) banner('🐉 드래곤볼 7개 완성! 신룡을 부를 수 있다!', true);
         for (let i = 0; i < 10; i++) S.sparks.push({ x: b.x, z: b.z, vy: rnd(60, 260), vx: rnd(-150, 150), t: 0.6 });
       }
     }
@@ -449,17 +630,34 @@ function update(dt) {
 
   /* --- AI --- */
   for (const c of S.cars) {
+    // AI 부스터: 쿨다운이 돌면 발동
+    if (c.bT > 0) c.bT -= dt;
+    else if (!c.finished && c.knock <= 0) {
+      c.bCd -= dt;
+      if (c.bCd <= 0 && c.z > 1200) {
+        c.bT = rnd(1.6, 2.8); c.bCd = rnd(4, 8);
+        if (Math.abs(c.z - S.pos) < 5000) sfx.aiboost();
+      }
+    }
+    const aiBoosting = c.bT > 0;
+
     if (c.knock > 0) { c.knock -= dt; c.speed = Math.max(c.speed - ACCEL * 2.4 * dt, MAX_SPEED * 0.2); }
     else {
-      // 고무줄: 뒤처지면 가속, 너무 앞서면 살짝 감속
+      // 고무줄: 뒤처지면 가속, 아주 많이 앞섰을 때만 살짝 감속
       const gap = c.z - S.pos;
-      c.top = c.baseTop * (gap < -5000 ? 1.12 : gap > 6500 ? 0.93 : 1);
-      c.speed = Math.min(c.speed + ACCEL * 0.85 * dt, c.top);
+      c.top = c.baseTop * (gap < -6000 ? 1.12 : gap > 13000 ? 0.95 : 1);
+      const top = c.top * (aiBoosting ? AI_BOOST_MULT : 1);
+      c.speed = Math.min(c.speed + ACCEL * (aiBoosting ? 1.6 : 0.85) * dt, top);
     }
     c.wander += dt * 0.7;
     const cur = segAt(c.z).curve;
-    c.x += (Math.sin(c.wander) * 0.5 - cur * 0.05 - c.x) * dt * 0.5;
-    c.x = Math.max(-0.8, Math.min(0.8, c.x));
+    // 앞에 있으면 플레이어 쪽으로 붙어 블로킹
+    const gapZ = c.z - S.pos;
+    let targetX = Math.sin(c.wander) * 0.5 - cur * 0.05;
+    if (gapZ > 0 && gapZ < 2200) targetX = targetX * 0.4 + S.playerX * 0.6;
+    c.x += (targetX - c.x) * dt * 0.55;
+    const rw = segAt(c.z).w * 0.8;
+    c.x = Math.max(-rw, Math.min(rw, c.x));
     c.z += c.speed * dt;
     if (!c.finished && c.z >= S.finishZ) c.finished = true;
 
@@ -472,10 +670,14 @@ function update(dt) {
         for (let i = 0; i < 14; i++) S.sparks.push({ x: c.x, z: c.z, vy: rnd(80, 320), vx: rnd(-220, 220), t: 0.5 });
       } else if (S.shieldT > 0) {
         c.x += (c.x >= S.playerX ? 0.4 : -0.4);
-      } else if (c.z > S.pos) {
-        S.speed = Math.min(S.speed, c.speed * 0.82);
-        S.pos = c.z - 245;
-        S.shake = 5; sfx.hit();
+      } else if (S.slipT <= 0.2) {
+        // 충돌 → 미끄러진다! (부스터 중인 AI에게 받히면 더 크게)
+        S.slipT = c.bT > 0 ? 1.4 : 1.0;
+        S.slipDir = (S.playerX >= c.x ? 1 : -1);
+        S.speed = Math.min(S.speed, c.speed * 0.55);
+        if (c.z > S.pos) S.pos = c.z - 245;
+        S.shake = 7; sfx.crash();
+        for (let i = 0; i < 10; i++) S.sparks.push({ x: c.x, z: c.z, vy: rnd(80, 300), vx: rnd(-220, 220), t: 0.5 });
       }
     }
   }
@@ -490,7 +692,7 @@ function update(dt) {
     }
   }
 
-  for (const p of S.sparks) { p.t -= dt; p.z += S.speed * dt * 0; }
+  for (const p of S.sparks) { p.t -= dt; }
   S.sparks = S.sparks.filter(p => p.t > 0);
   S.shake = Math.max(0, S.shake - dt * 14);
   S.bounce += dt * (8 + S.speed / MAX_SPEED * 9);
@@ -500,6 +702,7 @@ function update(dt) {
 }
 
 function showResult() {
+  stopMusic();
   const r = S.resultRank;
   if (r <= 3) {
     if (S.round >= TOTAL_ROUNDS) { startEnding(); return; }
@@ -529,6 +732,7 @@ function showResult() {
 function startEnding() {
   S.mode = 'ENDING'; S.endPhase = 0; S.endT = 0;
   setUI('ENDING'); show(null);
+  stopMusic();
   sfx.dragon();
 }
 
@@ -537,19 +741,19 @@ function startEnding() {
    ========================================================= */
 function render() {
   ctx.clearRect(0, 0, W, H);
+  if (S.mode === 'BYE') return;
   if (S.mode === 'MENU') { renderMenuBG(); return; }
   if (S.mode === 'ENDING') { renderEnding(); return; }
   renderWorld();
 }
 
-/* --- 하늘/배경 --- */
+/* --- 하늘/배경 (엔딩용 어두운 하늘) --- */
 function drawSky(dark) {
   const g = ctx.createLinearGradient(0, 0, 0, H * 0.62);
   if (dark) { g.addColorStop(0, '#0a0e2a'); g.addColorStop(1, '#1a2350'); }
   else { g.addColorStop(0, '#4fc3f7'); g.addColorStop(1, '#c8f0ff'); }
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H * 0.62);
-  // 산 (패럴랙스)
   ctx.fillStyle = dark ? '#141b3d' : '#81c784';
   const off = ((S.skyOff * 0.5) % W + W) % W;
   for (let i = -1; i < 4; i++) {
@@ -560,7 +764,6 @@ function drawSky(dark) {
     ctx.lineTo(bx + W / 2.2, H * 0.62);
     ctx.fill();
   }
-  // 구름
   ctx.fillStyle = 'rgba(255,255,255,' + (dark ? 0.12 : 0.85) + ')';
   const co = ((S.skyOff) % (W * 1.5) + W * 1.5) % (W * 1.5);
   for (let i = 0; i < 4; i++) {
@@ -577,26 +780,58 @@ function puff(x, y, r) {
   ctx.fill();
 }
 
+/* --- 레이스 배경: 온통 하늘 (아래로 구름이 흘러가 고도감) --- */
+function drawSkyRace() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#2b6fd4');
+  g.addColorStop(0.45, '#4fc3f7');
+  g.addColorStop(1, '#cfeeff');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // 태양
+  const sg = ctx.createRadialGradient(W * 0.82, H * 0.12, 8, W * 0.82, H * 0.12, 90);
+  sg.addColorStop(0, 'rgba(255,245,180,.95)');
+  sg.addColorStop(1, 'rgba(255,245,180,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(W * 0.82 - 90, H * 0.12 - 90, 180, 180);
+  // 먼 구름 (수평 시차)
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  const co = ((S.skyOff * 0.6) % (W * 1.5) + W * 1.5) % (W * 1.5);
+  for (let i = 0; i < 4; i++) {
+    const cx = ((i * W * 0.42 - co) % (W * 1.5) + W * 1.5) % (W * 1.5) - W * 0.25;
+    puff(cx, H * (0.1 + (i % 3) * 0.08), 24 + (i % 2) * 12);
+  }
+  // 아래로 흘러가는 구름 (전진 속도감 + 고도감)
+  const ch = H * 1.35;
+  for (let i = 0; i < 9; i++) {
+    const par = 0.35 + (i % 3) * 0.33;
+    const cw = W + 260;
+    const cx = ((i * 199 - S.skyOff * par) % cw + cw) % cw - 130;
+    const cy = ((i * 157 + (S.pos * 0.028 + S.playerY * 0.05) * par) % ch + ch) % ch - H * 0.12;
+    ctx.globalAlpha = 0.22 + par * 0.35;
+    ctx.fillStyle = '#ffffff';
+    puff(cx, cy, 26 + par * 42);
+  }
+  ctx.globalAlpha = 1;
+}
+
 /* --- 메인 월드 --- */
 function renderWorld() {
   const shakeX = (Math.random() - 0.5) * S.shake, shakeY = (Math.random() - 0.5) * S.shake;
   ctx.save();
   ctx.translate(shakeX, shakeY);
-  drawSky(false);
-  // 지평선~화면 하단 기본 잔디 (세그먼트가 못 덮는 띠 방지)
-  ctx.fillStyle = '#4aa04a';
-  ctx.fillRect(0, H * 0.62 - 2, W, H - H * 0.62 + 4);
+  drawSkyRace();
 
   const baseIdx = Math.floor(S.pos / SEG_LEN);
   const basePct = (S.pos % SEG_LEN) / SEG_LEN;
   const camX = S.playerX * ROAD_W;
+  const camY = CAM_H + S.playerY;
   const camZ = S.pos;
-  const horizon = H * 0.62;
+  const horizon = H * 0.55;
 
-  // 투영 캐시: 각 세그먼트의 화면 좌표
+  // 투영 캐시: 각 세그먼트의 화면 좌표 (고저차 반영)
   const cache = [];
   let x = 0, dx = -(S.segs[Math.min(baseIdx, S.segs.length - 1)].curve || 0) * basePct;
-  let prevX = W / 2, prevY = H, prevW = W;
   for (let n = 0; n < DRAW_SEG; n++) {
     const idx = baseIdx + n;
     const seg = S.segs[Math.min(idx, S.segs.length - 1)];
@@ -604,36 +839,33 @@ function renderWorld() {
     const camDz = zWorld - camZ;
     if (camDz <= 0) { cache.push(null); continue; }
     const scale = CAM_DEPTH / camDz * (H / 2);
-    const sx = W / 2 + scale * (x + dx - camX) / (H / 2) * (H / 2) / 1;
-    // 화면 좌표
-    const screenX = W / 2 + (x + dx - camX) * scale / 1;
-    const screenY = horizon + CAM_H * scale / 1;
-    const screenW = ROAD_W * scale;
+    const screenX = W / 2 + (x + dx - camX) * scale;
+    const screenY = horizon + (camY - seg.y) * scale;
+    const screenW = ROAD_W * scale * seg.w;
     cache.push({ x: screenX, y: Math.min(screenY, H + 50), w: screenW, scale, idx });
     x += dx; dx += seg.curve;
   }
 
-  // 도로: 먼 곳 → 가까운 곳 (뒤에서부터 그리면 겹침 처리 불필요, 앞→뒤로 폴리곤)
-  let maxY = H + 50;
+  // 구름 트랙: 먼 곳 → 가까운 곳
   for (let n = DRAW_SEG - 1; n >= 1; n--) {
     const p2 = cache[n], p1 = cache[n - 1];
     if (!p1 || !p2) continue;
-    if (p1.y <= p2.y) continue; // 화면상 뒤집힘 방지
+    if (p1.y <= p2.y) continue; // 언덕 뒤 가려진 구간
     const idx = p1.idx;
     const light = Math.floor(idx / 3) % 2 === 0;
-    // 잔디
-    ctx.fillStyle = light ? '#5cb85c' : '#4aa04a';
-    ctx.fillRect(0, p2.y, W, p1.y - p2.y + 1);
-    // 럼블
-    ctx.fillStyle = light ? '#e53935' : '#f5f5f5';
-    quad(p1.x - p1.w * 1.14, p1.y, p1.x + p1.w * 1.14, p1.y, p2.x + p2.w * 1.14, p2.y, p2.x - p2.w * 1.14, p2.y);
-    // 도로
     const nearFin = Math.abs(idx * SEG_LEN - S.finishZ) < SEG_LEN * 3;
-    ctx.fillStyle = nearFin ? (light ? '#eeeeee' : '#333') : (light ? '#6b6b6b' : '#636363');
+    // 트랙 아래 그림자 (입체감)
+    ctx.fillStyle = 'rgba(40,80,150,.18)';
+    quad(p1.x - p1.w * 1.2, p1.y + 6, p1.x + p1.w * 1.2, p1.y + 6, p2.x + p2.w * 1.2, p2.y + 4, p2.x - p2.w * 1.2, p2.y + 4);
+    // 가장자리 (금색 럼블)
+    ctx.fillStyle = light ? '#ffb300' : '#fff3e0';
+    quad(p1.x - p1.w * 1.14, p1.y, p1.x + p1.w * 1.14, p1.y, p2.x + p2.w * 1.14, p2.y, p2.x - p2.w * 1.14, p2.y);
+    // 구름길 본체
+    ctx.fillStyle = nearFin ? (light ? '#eeeeee' : '#333') : (light ? '#f2f5ff' : '#dde4f6');
     quad(p1.x - p1.w, p1.y, p1.x + p1.w, p1.y, p2.x + p2.w, p2.y, p2.x - p2.w, p2.y);
     // 차선
     if (light && !nearFin) {
-      ctx.fillStyle = '#fdfdfd';
+      ctx.fillStyle = 'rgba(110,150,255,.75)';
       const lw1 = p1.w * 0.014, lw2 = p2.w * 0.014;
       for (const lane of [-0.34, 0.34]) {
         quad(p1.x + p1.w * lane - lw1, p1.y, p1.x + p1.w * lane + lw1, p1.y,
@@ -664,7 +896,7 @@ function renderWorld() {
     else drawAICar(sx, p.y, p.w * 0.16, it.obj);
   }
 
-  // 파티클 (수집/충돌 스파크) - 화면 하단 중앙 부근에 단순 표시
+  // 파티클 (수집/충돌 스파크)
   for (const sp of S.sparks) {
     const a = sp.t / 0.6;
     ctx.fillStyle = 'rgba(255,213,79,' + a + ')';
@@ -676,17 +908,15 @@ function renderWorld() {
   drawPlayer();
   ctx.restore();
 
-  // 부스트 화면 효과
+  // 부스트 화면 효과 (신룡: 금빛)
   if (S.boostT > 0) {
-    const gold = S.boost === BOOSTS[7];
     const a = Math.min(0.35, S.boostT * 0.5);
     const g = ctx.createRadialGradient(W / 2, H * 0.6, H * 0.2, W / 2, H * 0.6, H * 0.75);
     g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(1, gold ? 'rgba(255,214,0,' + a + ')' : 'rgba(255,110,0,' + a + ')');
+    g.addColorStop(1, 'rgba(255,214,0,' + a + ')');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
-    // 스피드라인
-    ctx.strokeStyle = gold ? 'rgba(255,235,120,.5)' : 'rgba(255,255,255,.35)';
+    ctx.strokeStyle = 'rgba(255,235,120,.5)';
     ctx.lineWidth = 2;
     for (let i = 0; i < 10; i++) {
       const ang = (i / 10) * 6.283 + S.bounce;
@@ -696,6 +926,11 @@ function renderWorld() {
       ctx.lineTo(W / 2 + Math.cos(ang) * r2, H * 0.55 + Math.sin(ang) * r2);
       ctx.stroke();
     }
+  }
+  // 슬립 화면 효과 (푸른 흔들림)
+  if (S.slipT > 0) {
+    ctx.fillStyle = 'rgba(120,180,255,' + Math.min(0.18, S.slipT * 0.15) + ')';
+    ctx.fillRect(0, 0, W, H);
   }
 }
 function quad(x1, y1, x2, y2, x3, y3, x4, y4) {
@@ -710,14 +945,12 @@ function drawBall(x, y, r, b) {
   b.spin += 0.05;
   const bob = Math.sin(b.spin * 2) * r * 0.25;
   const cy = y - r * 1.4 + bob;
-  // 후광
   ctx.fillStyle = 'rgba(255,180,50,.28)';
   ctx.beginPath(); ctx.arc(x, cy, r * 1.7, 0, 6.29); ctx.fill();
   const g = ctx.createRadialGradient(x - r * 0.35, cy - r * 0.35, r * 0.15, x, cy, r);
   g.addColorStop(0, '#ffe9a8'); g.addColorStop(0.55, '#ffb300'); g.addColorStop(1, '#e65100');
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(x, cy, r, 0, 6.29); ctx.fill();
-  // 별
   ctx.fillStyle = '#d32f2f';
   const st = Math.min(b.stars, 7);
   for (let i = 0; i < st; i++) {
@@ -742,6 +975,22 @@ function drawAICar(x, y, w, c) {
   const h = w * 0.62;
   ctx.save();
   ctx.translate(x, y);
+  // AI 부스터 불꽃
+  if (c.bT > 0) {
+    const f = Math.random();
+    ctx.fillStyle = 'rgba(255,120,30,.85)';
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.2, 0);
+    ctx.lineTo(0, h * (0.55 + f * 0.35));
+    ctx.lineTo(w * 0.2, 0);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,235,180,.9)';
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.1, 0);
+    ctx.lineTo(0, h * (0.35 + f * 0.2));
+    ctx.lineTo(w * 0.1, 0);
+    ctx.fill();
+  }
   // 그림자
   ctx.fillStyle = 'rgba(0,0,0,.3)';
   ctx.beginPath(); ctx.ellipse(0, 0, w * 0.62, h * 0.16, 0, 0, 6.29); ctx.fill();
@@ -758,6 +1007,14 @@ function drawAICar(x, y, w, c) {
   ctx.fillStyle = '#212121';
   rrect(-w * 0.56, -h * 0.3, w * 0.22, h * 0.3, w * 0.06);
   rrect(w * 0.34, -h * 0.3, w * 0.22, h * 0.3, w * 0.06);
+  // 부스터 오라
+  if (c.bT > 0) {
+    ctx.strokeStyle = 'rgba(255,160,60,.6)';
+    ctx.lineWidth = Math.max(1.5, w * 0.05);
+    ctx.beginPath();
+    ctx.ellipse(0, -h * 0.6, w * 0.68, h * 0.85, 0, 0, 6.29);
+    ctx.stroke();
+  }
   // 넉백 시 별
   if (c.knock > 0) {
     ctx.fillStyle = '#ffeb3b';
@@ -784,15 +1041,20 @@ function drawPlayer() {
   const y = H * 0.86 + bob;
   const steer = (steerR ? 1 : 0) - (steerL ? 1 : 0);
   const boosting = S.boostT > 0;
-  const gold = boosting && S.boost === BOOSTS[7];
+  const gold = boosting;                          // 부스터 = 신룡의 힘
+  const offroad = Math.abs(S.playerX) > segAt(S.pos).w * 0.93;
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(steer * 0.08);
+  // 슬립 중엔 빙글빙글, 트랙 밖에선 덜덜 떨린다
+  let rot = steer * 0.08;
+  if (S.slipT > 0) rot += Math.sin(S.slipT * 18) * 0.55 * S.slipDir;
+  else if (offroad) rot += Math.sin(S.bounce * 3) * 0.07;
+  ctx.rotate(rot);
 
   // 부스트 불꽃
   if (boosting) {
     const f = Math.random();
-    ctx.fillStyle = gold ? 'rgba(255,214,0,.85)' : 'rgba(255,120,30,.8)';
+    ctx.fillStyle = 'rgba(255,214,0,.85)';
     ctx.beginPath();
     ctx.moveTo(-w * 0.2, w * 0.1);
     ctx.lineTo(0, w * (0.42 + f * 0.25));
@@ -849,6 +1111,16 @@ function drawPlayer() {
     ctx.ellipse(0, -w * 0.25, w * 0.56, w * 0.55, 0, 0, 6.29);
     ctx.stroke();
   }
+  // 슬립 구름 먼지
+  if (S.slipT > 0 || (offroad && S.speed > MAX_SPEED * 0.2 && S.mode === 'RACE')) {
+    ctx.fillStyle = 'rgba(255,255,255,.65)';
+    for (let i = 0; i < 3; i++) {
+      const f = Math.random();
+      ctx.beginPath();
+      ctx.arc((f - 0.5) * w * 0.9, w * (0.12 + f * 0.1), w * 0.06 + f * w * 0.05, 0, 6.29);
+      ctx.fill();
+    }
+  }
   ctx.restore();
 }
 function puffAt(x, y, r) {
@@ -865,7 +1137,6 @@ function puffAt(x, y, r) {
 let menuT = 0;
 function renderMenuBG() {
   menuT += 0.016;
-  // 떠다니는 드래곤볼
   for (let i = 0; i < 7; i++) {
     const x = W * (0.12 + i * 0.13) + Math.sin(menuT * 0.8 + i * 1.2) * 14;
     const y = H * 0.8 + Math.cos(menuT * 0.9 + i * 0.9) * 18;
@@ -878,10 +1149,8 @@ function renderEnding() {
   S.endT += 0.016;
   const t = S.endT;
   drawSky(true);
-  // 어두운 땅
   ctx.fillStyle = '#0d1230';
   ctx.fillRect(0, H * 0.62, W, H);
-  // 별
   ctx.fillStyle = 'rgba(255,255,255,.8)';
   for (let i = 0; i < 40; i++) {
     const sx = (i * 137.5) % W, sy = (i * 89.3) % (H * 0.55);
@@ -892,14 +1161,12 @@ function renderEnding() {
   ctx.globalAlpha = 1;
 
   if (S.endPhase === 0) {
-    // 드래곤볼 7개가 모여 빛난다
     const cx = W / 2, cy = H * 0.55;
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * 6.283 + t * 1.5;
       const r = 60 + Math.sin(t * 3) * 10;
       drawBall(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.5, 16, { stars: i + 1, spin: t * 3 + i });
     }
-    // 빛 기둥
     const glow = Math.min(1, t / 2.5);
     ctx.fillStyle = 'rgba(255,240,150,' + glow * 0.55 + ')';
     ctx.fillRect(cx - 40 * glow, 0, 80 * glow, cy);
@@ -909,10 +1176,8 @@ function renderEnding() {
     ctx.fillText('나와라, 신룡이여!!', cx, H * 0.2);
     if (t > 2.8) { S.endPhase = 1; S.endT = 0; show('scrWish'); setTimeout(() => $('wishInput').focus(), 300); }
   } else {
-    // 신룡 등장
     drawShenron(t);
     if (S.endPhase === 2 && t > 1.2) {
-      // 소원 성취 → 섬광 후 서서히 어둠으로
       const a = Math.max(0, Math.min(0.85, (t - 1.2) * 0.8) - Math.max(0, (t - 2.6) * 0.5));
       if (a > 0) { ctx.fillStyle = 'rgba(255,255,255,' + a + ')'; ctx.fillRect(0, 0, W, H); }
     }
@@ -921,7 +1186,6 @@ function renderEnding() {
 function drawShenron(t) {
   const rise = Math.min(1, t / 1.6);
   const cx = W / 2, topY = H * (0.9 - rise * 0.68);
-  // 몸통: 사인 곡선을 따라 원 이어붙이기
   const segs = 46;
   ctx.lineCap = 'round';
   for (let i = segs; i >= 0; i--) {
@@ -933,7 +1197,6 @@ function drawShenron(t) {
     g.addColorStop(0, '#66bb6a'); g.addColorStop(1, '#1b5e20');
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(cx + xw, y, r, 0, 6.29); ctx.fill();
-    // 등 지느러미
     if (i % 4 === 0 && i > 3) {
       ctx.fillStyle = '#a5d6a7';
       ctx.beginPath();
@@ -943,7 +1206,6 @@ function drawShenron(t) {
       ctx.fill();
     }
   }
-  // 머리
   const hx = cx + Math.sin(-t * 1.1) * W * 0.07, hy = topY;
   const hr = Math.min(W, H) * 0.075;
   const hg = ctx.createRadialGradient(hx - hr * 0.3, hy - hr * 0.3, hr * 0.2, hx, hy, hr * 1.2);
@@ -952,12 +1214,10 @@ function drawShenron(t) {
   ctx.beginPath();
   ctx.ellipse(hx, hy, hr * 1.15, hr * 0.85, 0, 0, 6.29);
   ctx.fill();
-  // 주둥이
   ctx.fillStyle = '#4caf50';
   ctx.beginPath();
   ctx.ellipse(hx, hy + hr * 0.35, hr * 0.7, hr * 0.45, 0, 0, 6.29);
   ctx.fill();
-  // 뿔 (사슴뿔)
   ctx.strokeStyle = '#d7a86e'; ctx.lineWidth = hr * 0.16;
   for (const s of [-1, 1]) {
     ctx.beginPath();
@@ -969,13 +1229,11 @@ function drawShenron(t) {
     ctx.lineTo(hx + s * hr * 1.5, hy - hr * 1.7);
     ctx.stroke();
   }
-  // 눈 (빨간 발광)
   ctx.fillStyle = '#ff1744';
   ctx.shadowColor = '#ff1744'; ctx.shadowBlur = 12;
   ctx.beginPath(); ctx.arc(hx - hr * 0.45, hy - hr * 0.15, hr * 0.14, 0, 6.29); ctx.fill();
   ctx.beginPath(); ctx.arc(hx + hr * 0.45, hy - hr * 0.15, hr * 0.14, 0, 6.29); ctx.fill();
   ctx.shadowBlur = 0;
-  // 수염
   ctx.strokeStyle = '#c5e1a5'; ctx.lineWidth = Math.max(2, hr * 0.07);
   for (const s of [-1, 1]) {
     ctx.beginPath();
